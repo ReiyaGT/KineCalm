@@ -17,8 +17,6 @@ import android.view.accessibility.AccessibilityEvent
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-private var gyro: Sensor? = null
-
 class MotionCueService : AccessibilityService(), SensorEventListener {
 
     private val wm by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
@@ -29,10 +27,14 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
     private var sensorsOn = false
     private var listenerRegistered = false
 
+    // Gravity low-pass
     private var gx = 0f
     private var gy = 0f
     private var gz = 0f
     private var gravityReady = false
+
+    // Untuk gyro
+    private var lastGyroTimestamp = 0L
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         applyState()
@@ -45,7 +47,6 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
         applyState()
     }
 
-    // Layanan ini sengaja tidak membaca event apa pun.
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
@@ -91,9 +92,9 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
         if (Build.VERSION.SDK_INT >= 28) {
@@ -110,26 +111,23 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
 
     private fun hideOverlay() {
         overlay?.let {
-            try {
-                wm.removeView(it)
-            } catch (_: Exception) {
-            }
+            try { wm.removeView(it) } catch (_: Exception) {}
         }
         overlay = null
     }
 
-    
     private fun startSensors() {
-    if (sensorsOn) return
-    val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-    gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        if (sensorsOn) return
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
-    gravityReady = false
-    sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
-    gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-    sensorsOn = true
-}
+        gravityReady = false
+        lastGyroTimestamp = 0L
 
+        sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
+        gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        sensorsOn = true
+    }
 
     private fun stopSensors() {
         if (!sensorsOn) return
@@ -141,11 +139,19 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         val view = overlay ?: return
+
+        when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER -> handleAccelerometer(event, view)
+            Sensor.TYPE_GYROSCOPE -> handleGyroscope(event, view)
+        }
+    }
+
+    private fun handleAccelerometer(event: SensorEvent, view: CueOverlayView) {
         val x = event.values[0]
         val y = event.values[1]
         val z = event.values[2]
 
-        // Pisahkan gravitasi (low-pass) dari percepatan linear
+        // Low-pass gravity
         if (!gravityReady) {
             gx = x; gy = y; gz = z
             gravityReady = true
@@ -154,35 +160,58 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
             gy = ALPHA * gy + (1 - ALPHA) * y
             gz = ALPHA * gz + (1 - ALPHA) * z
         }
+
         val lin = V3(x - gx, y - gy, z - gz)
         val up = V3(gx, gy, gz).unit()
 
-        // Arah kanan layar (dalam koordinat perangkat) sesuai rotasi layar
+        // Screen orientation
         val rotation = dm.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
         val screenRight: V3
         val screenUp: V3
         when (rotation) {
-            Surface.ROTATION_90 -> { screenRight = V3(0f, -1f, 0f); screenUp = V3(1f, 0f, 0f) }
+            Surface.ROTATION_90  -> { screenRight = V3(0f, -1f, 0f); screenUp = V3(1f, 0f, 0f) }
             Surface.ROTATION_180 -> { screenRight = V3(-1f, 0f, 0f); screenUp = V3(0f, -1f, 0f) }
-            Surface.ROTATION_270 -> { screenRight = V3(0f, 1f, 0f); screenUp = V3(-1f, 0f, 0f) }
-            else -> { screenRight = V3(1f, 0f, 0f); screenUp = V3(0f, 1f, 0f) }
+            Surface.ROTATION_270 -> { screenRight = V3(0f, 1f, 0f);  screenUp = V3(-1f, 0f, 0f) }
+            else                 -> { screenRight = V3(1f, 0f, 0f);  screenUp = V3(0f, 1f, 0f) }
         }
 
-        // Asumsi: pengguna menghadap searah kendaraan, jadi "depan" = menembus layar (-z),
-        // diproyeksikan ke bidang horizontal. Jika HP rebah, pakai atas layar.
+        // Forward (ke arah "depan" kendaraan, menembus layar)
         var forward = horizontal(V3(0f, 0f, -1f), up)
         if (forward.len() < 0.3f) forward = horizontal(screenUp, up)
         forward = forward.unit()
+
         val right = horizontal(screenRight, up).unit()
 
-        var af = lin dot forward   // percepatan ke depan
-        var ar = lin dot right     // percepatan ke kanan
+        // Hanya ambil komponen maju-mundur untuk sumbu Y (atas-bawah)
+        var af = lin dot forward          // + = gas / maju
         if (abs(af) < DEAD_ZONE) af = 0f
-        if (abs(ar) < DEAD_ZONE) ar = 0f
 
-        // Titik bergerak berlawanan arah percepatan:
-        // belok kanan -> titik ke kiri, maju/gas -> titik turun.
-        view.pushAccel(-ar, af)
+        // Kirim ke view (Y saja, X dikontrol gyro)
+        view.pushVertical(af)
+    }
+
+    private fun handleGyroscope(event: SensorEvent, view: CueOverlayView) {
+        if (!gravityReady) return
+
+        val dt = if (lastGyroTimestamp == 0L) 0f
+                 else (event.timestamp - lastGyroTimestamp) * 1e-9f
+        lastGyroTimestamp = event.timestamp
+        if (dt <= 0f || dt > 0.1f) return          // skip frame aneh
+
+        // Angular velocity di device frame
+        val wx = event.values[0]
+        val wy = event.values[1]
+        val wz = event.values[2]
+
+        val up = V3(gx, gy, gz).unit()
+
+        // Yaw rate = komponen angular velocity di sekitar sumbu vertikal (gravity)
+        // Ini yang paling penting untuk belok kiri-kanan
+        val yawRate = wx * up.x + wy * up.y + wz * up.z   // rad/s
+
+        // Tanda: belok kanan (yawRate positif di sebagian besar HP) → dot harus ke kiri
+        // Jadi kita kirim -yawRate
+        view.pushHorizontal(-yawRate, dt)
     }
 
     private fun horizontal(v: V3, up: V3): V3 = v - up * (v dot up)
@@ -200,6 +229,6 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
 
     private companion object {
         const val ALPHA = 0.98f
-        const val DEAD_ZONE = 0.15f
+        const val DEAD_ZONE = 0.12f
     }
 }
