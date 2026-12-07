@@ -6,10 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
 
-/**
- * Titik-titik di tepi layar yang bergeser berlawanan arah dengan percepatan kendaraan,
- * mirip Vehicle Motion Cues di iOS.
- */
 class CueOverlayView(context: Context) : View(context) {
 
     var sensitivity = 1f
@@ -23,20 +19,21 @@ class CueOverlayView(context: Context) : View(context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 255, 255, 255) }
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 0, 0, 0) }
 
+    // Sekarang offset boleh sangat besar (unlimited)
     private var offsetX = 0f
     private var offsetY = 0f
 
     /**
-     * @param ax percepatan "ke kanan layar" yang sudah dibalik arahnya (m/s²)
-     * @param ay percepatan "ke depan" (m/s²); positif = titik turun
+     * ax, ay sudah dalam m/s² (sudah dibalik arahnya dari service)
+     * Kita treat sebagai "kecepatan scroll"
      */
     fun pushAccel(ax: Float, ay: Float) {
-        val maxShift = MAX_SHIFT_DP * density
-        val gain = GAIN_DP * density * sensitivity
-        val tx = (ax * gain).coerceIn(-maxShift, maxShift)
-        val ty = (ay * gain).coerceIn(-maxShift, maxShift)
-        offsetX += (tx - offsetX) * SMOOTH
-        offsetY += (ty - offsetY) * SMOOTH
+        val gain = GAIN * density * sensitivity
+
+        // Integrate → offset terus bertambah selama ada gerakan
+        offsetX += ax * gain
+        offsetY += ay * gain
+
         invalidate()
     }
 
@@ -48,15 +45,31 @@ class CueOverlayView(context: Context) : View(context) {
         val r = dotRadiusDp * density
         val m = EDGE_DP * density
 
-        for (i in 0 until COLS) {
-            val y = m + (h - 2 * m) * i / (COLS - 1)
-            dot(canvas, m + offsetX, y + offsetY, r)
-            dot(canvas, w - m + offsetX, y + offsetY, r)
+        // Jarak antar titik (penting untuk wrapping)
+        val spacingY = (h - 2 * m) / (COLS - 1)
+        val spacingX = (w - 2 * m) / (ROWS - 1)
+
+        // Wrap offset supaya pola infinite
+        val ox = offsetX % spacingY
+        val oy = offsetY % spacingX
+
+        // ===== Sisi kiri & kanan =====
+        for (i in -1 until COLS + 1) {          // + ekstra biar seamless
+            val y = m + i * spacingY + ox
+            if (y < -r || y > h + r) continue
+            dot(canvas, m, y, r)               // kiri
+            dot(canvas, w - m, y, r)           // kanan
         }
-        for (i in 1 until ROWS - 1) {
-            val x = m + (w - 2 * m) * i / (ROWS - 1)
-            dot(canvas, x + offsetX, m + offsetY, r)
-            dot(canvas, x + offsetX, h - m + offsetY, r)
+
+        // ===== Sisi atas & bawah =====
+        for (i in -1 until ROWS + 1) {
+            val x = m + i * spacingX + oy
+            if (x < -r || x > w + r) continue
+            // skip sudut biar tidak dobel
+            if (x > m + r && x < w - m - r) {
+                dot(canvas, x, m, r)           // atas
+                dot(canvas, x, h - m, r)       // bawah
+            }
         }
     }
 
@@ -69,8 +82,6 @@ class CueOverlayView(context: Context) : View(context) {
         const val COLS = 9
         const val ROWS = 7
         const val EDGE_DP = 28f
-        const val MAX_SHIFT_DP = 24f
-        const val GAIN_DP = 10f   // dp per m/s² pada sensitivitas 1.0
-        const val SMOOTH = 0.18f
+        const val GAIN = 2.8f          // sesuaikan: semakin besar semakin sensitif
     }
 }

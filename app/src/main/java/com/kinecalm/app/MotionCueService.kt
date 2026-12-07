@@ -17,6 +17,8 @@ import android.view.accessibility.AccessibilityEvent
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+private var gyro: Sensor? = null
+
 class MotionCueService : AccessibilityService(), SensorEventListener {
 
     private val wm by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
@@ -116,13 +118,18 @@ class MotionCueService : AccessibilityService(), SensorEventListener {
         overlay = null
     }
 
+    
     private fun startSensors() {
-        if (sensorsOn) return
-        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        gravityReady = false
-        sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
-        sensorsOn = true
-    }
+    if (sensorsOn) return
+    val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+    gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+
+    gravityReady = false
+    sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
+    gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+    sensorsOn = true
+}
+
 
     private fun stopSensors() {
         if (!sensorsOn) return
