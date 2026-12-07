@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KineCalm</string>
+    <string name="service_label">KineCalm penanda gerak</string>
+    <string name="service_description">Menggambar titik penanda gerak di tepi layar agar mata dan telinga bagian dalam sinkron. Layanan ini tidak membaca isi layar dan tidak punya akses internet.</string>
+    <string name="status_on">Layanan Aksesibilitas: AKTIF</string>
+    <string name="status_off">Layanan Aksesibilitas: belum aktif</string>
+    <string name="btn_accessibility">Buka pengaturan Aksesibilitas</string>
+    <string name="btn_appinfo">Info aplikasi (Allow restricted settings)</string>
+    <string name="switch_enabled">Tampilkan penanda gerak</string>
+    <string name="label_sens">Sensitivitas gerak</string>
+    <string name="label_size">Ukuran titik</string>
+    <string name="privacy_note">Aplikasi ini tidak memiliki permission INTERNET, jadi tidak ada data yang bisa keluar dari HP. Sensor gerak hanya dipakai di perangkat.</string>
+    <string name="howto">Cara pakai: aktifkan layanan KineCalm di Aksesibilitas, lalu nyalakan sebelum perjalanan dimulai. Di Android 13+, jika opsinya abu-abu, buka Info aplikasi, tekan menu ⋮, pilih Allow restricted settings.</string>
+</resources>
