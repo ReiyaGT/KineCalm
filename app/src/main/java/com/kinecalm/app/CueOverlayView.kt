@@ -1,4 +1,3 @@
-
 package com.kinecalm.app
 
 import android.content.Context
@@ -6,196 +5,87 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
- * Motion cue dots yang mengalir di sepanjang empat sisi layar.
- *
- * Percepatan horizontal mengatur aliran atas/bawah.
- * Percepatan vertikal mengatur aliran kiri/kanan.
+ * Pola titik menyebar seperti KineStop: kisi miring ~4.4° dengan kolom selang-seling.
+ * Posisi kisi bergeser tanpa batas (di-wrap per periode), jadi aliran titik tidak pernah "habis".
+ * Radius titik membesar saat ada kejut.
  */
 class CueOverlayView(context: Context) : View(context) {
 
-    var sensitivity = 1f
-
-    var dotRadiusDp = 5f
-        set(value) {
-            field = value
-            invalidate()
-        }
+    var dotRadiusDp = 4f
+    var spacingScale = 1f
 
     private val density = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 14, 140, 163) }
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 0, 0, 0) }
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 255, 255, 255)
-    }
-
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(170, 0, 0, 0)
-    }
-
-    private var targetVelocityX = 0f
-    private var targetVelocityY = 0f
-
-    private var velocityX = 0f
-    private var velocityY = 0f
-
-    private var offsetTop = 0f
-    private var offsetBottom = 0f
-    private var offsetLeft = 0f
-    private var offsetRight = 0f
-
-    private var lastFrameTime = 0L
+    private var ox = 0f
+    private var oy = 0f
+    private var shock = 0f
 
     /**
-     * x dan y adalah percepatan semu yang sudah diproses sensor.
-     * Satuan input m/s².
+     * @param dx,dy pergeseran dalam piksel layar (positif = kanan / bawah)
+     * @param shock 0..1, tingkat kejut saat ini
      */
-    fun pushMotion(x: Float, y: Float) {
-        val factor = sensitivity.coerceIn(0.5f, 2f)
-
-        targetVelocityX = (x * SPEED_PER_ACCEL * factor * density)
-            .coerceIn(-MAX_SPEED * density, MAX_SPEED * density)
-
-        targetVelocityY = (y * SPEED_PER_ACCEL * factor * density)
-            .coerceIn(-MAX_SPEED * density, MAX_SPEED * density)
-
+    fun update(dx: Float, dy: Float, shock: Float) {
+        // layar -> ruang pola (kisi diputar sebesar TILT_RAD)
+        val c = cos(TILT_RAD)
+        val s = sin(TILT_RAD)
+        val px = c * dx + s * dy
+        val py = -s * dx + c * dy
+        val sx = SX_DP * density * spacingScale
+        val sy = SY_DP * density * spacingScale
+        ox = wrap(ox + px, 2f * sx)
+        oy = wrap(oy + py, sy)
+        this.shock = shock
         invalidate()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
+    private fun wrap(v: Float, period: Float): Float {
+        val r = v % period
+        return if (r < 0f) r + period else r
+    }
 
+    override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val now = System.nanoTime()
-        val dt = if (lastFrameTime == 0L) {
-            0f
-        } else {
-            ((now - lastFrameTime) / 1_000_000_000f)
-                .coerceIn(0f, 0.05f)
+        val sx = SX_DP * density * spacingScale
+        val sy = SY_DP * density * spacingScale
+        val r = dotRadiusDp * density * (1f + (SHOCK_MAX_SCALE - 1f) * shock)
+        val reach = hypot(w, h) / 2f + r * 2f
+
+        val iMax = ceil(reach / sx).toInt() + 1
+        val jMax = ceil(reach / sy).toInt() + 1
+
+        canvas.save()
+        canvas.translate(w / 2f, h / 2f)
+        canvas.rotate(TILT_DEG)
+
+        for (i in -iMax..iMax) {
+            val x = i * sx + ox
+            val colShift = if ((i and 1) == 1) sy / 2f else 0f
+            for (j in -jMax..jMax) {
+                val y = j * sy + oy + colShift
+                canvas.drawCircle(x, y, r + density, outline)
+                canvas.drawCircle(x, y, r, fill)
+            }
         }
-        lastFrameTime = now
-
-        // Transisi kecepatan yang halus.
-        val blend = 1f - kotlin.math.exp(-VELOCITY_SMOOTH * dt)
-
-        velocityX += (targetVelocityX - velocityX) * blend
-        velocityY += (targetVelocityY - velocityY) * blend
-
-        val margin = EDGE_DP * density
-        val radius = dotRadiusDp * density
-
-        val horizontalLength = max(1f, w - 2f * margin)
-        val verticalLength = max(1f, h - 2f * margin)
-
-        // Gerakkan dot secara kontinu di sepanjang sisi layar.
-        offsetTop = wrap(offsetTop + velocityX * dt, horizontalLength)
-        offsetBottom = wrap(offsetBottom + velocityX * dt, horizontalLength)
-
-        offsetLeft = wrap(offsetLeft + velocityY * dt, verticalLength)
-        offsetRight = wrap(offsetRight + velocityY * dt, verticalLength)
-
-        drawHorizontalDots(
-            canvas, margin, h, horizontalLength,
-            offsetTop, radius, top = true
-        )
-
-        drawHorizontalDots(
-            canvas, margin, h, horizontalLength,
-            offsetBottom, radius, top = false
-        )
-
-        drawVerticalDots(
-            canvas, margin, w, verticalLength,
-            offsetLeft, radius, left = true
-        )
-
-        drawVerticalDots(
-            canvas, margin, w, verticalLength,
-            offsetRight, radius, left = false
-        )
-
-        // Terus render selama dot masih bergerak atau sedang melambat.
-        if (
-            abs(velocityX) > STOP_THRESHOLD ||
-            abs(velocityY) > STOP_THRESHOLD ||
-            abs(targetVelocityX) > STOP_THRESHOLD ||
-            abs(targetVelocityY) > STOP_THRESHOLD
-        ) {
-            postInvalidateOnAnimation()
-        } else {
-            lastFrameTime = 0L
-        }
-    }
-
-    private fun drawHorizontalDots(
-        canvas: Canvas,
-        margin: Float,
-        height: Float,
-        length: Float,
-        offset: Float,
-        radius: Float,
-        top: Boolean
-    ) {
-        val y = if (top) margin else height - margin
-        val spacing = length / HORIZONTAL_DOTS
-
-        for (i in 0 until HORIZONTAL_DOTS) {
-            val base = i * spacing
-            val x = margin + wrap(base + offset, length)
-            drawDot(canvas, x, y, radius)
-        }
-    }
-
-    private fun drawVerticalDots(
-        canvas: Canvas,
-        margin: Float,
-        width: Float,
-        length: Float,
-        offset: Float,
-        radius: Float,
-        left: Boolean
-    ) {
-        val x = if (left) margin else width - margin
-        val spacing = length / VERTICAL_DOTS
-
-        for (i in 0 until VERTICAL_DOTS) {
-            val base = i * spacing
-            val y = margin + wrap(base + offset, length)
-            drawDot(canvas, x, y, radius)
-        }
-    }
-
-    private fun drawDot(
-        canvas: Canvas,
-        x: Float,
-        y: Float,
-        radius: Float
-    ) {
-        canvas.drawCircle(x, y, radius + 1.5f * density, outline)
-        canvas.drawCircle(x, y, radius, fill)
-    }
-
-    private fun wrap(value: Float, length: Float): Float {
-        if (length <= 0f) return 0f
-        return ((value % length) + length) % length
+        canvas.restore()
     }
 
     private companion object {
-        const val EDGE_DP = 28f
-        const val HORIZONTAL_DOTS = 9
-        const val VERTICAL_DOTS = 7
-
-        // Kecepatan aliran per 1 m/s².
-        const val SPEED_PER_ACCEL = 55f
-        const val MAX_SPEED = 160f
-
-        const val VELOCITY_SMOOTH = 10f
-        const val STOP_THRESHOLD = 1.5f
+        const val SX_DP = 62f          // jarak antar kolom
+        const val SY_DP = 275f         // jarak antar baris dalam satu kolom
+        const val TILT_DEG = 4.4f
+        val TILT_RAD = (TILT_DEG * PI / 180.0).toFloat()
+        const val SHOCK_MAX_SCALE = 4f // radius maksimum = 4x radius dasar
     }
 }

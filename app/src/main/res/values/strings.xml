@@ -1,15 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KineCalm</string>
-    <string name="service_label">KineCalm penanda gerak</string>
-    <string name="service_description">Menggambar titik penanda gerak di tepi layar agar mata dan telinga bagian dalam sinkron. Layanan ini tidak membaca isi layar dan tidak punya akses internet.</string>
-    <string name="status_on">Layanan Aksesibilitas: AKTIF</string>
-    <string name="status_off">Layanan Aksesibilitas: belum aktif</string>
-    <string name="btn_accessibility">Buka pengaturan Aksesibilitas</string>
+    <string name="service_label">KineCalm (cadangan)</string>
+    <string name="service_description">Cadangan untuk menampilkan titik penanda gerak jika mode Tampil di atas aplikasi lain tidak berfungsi. Layanan ini tidak membaca isi layar dan aplikasi tidak punya akses internet.</string>
+
+    <string name="notif_channel">Penanda gerak</string>
+    <string name="notif_title">KineCalm aktif</string>
+    <string name="notif_text">Penanda gerak tampil di atas aplikasi lain</string>
+    <string name="notif_stop">Hentikan</string>
+
+    <string name="perm_ok">Tampil di atas aplikasi lain: diizinkan</string>
+    <string name="perm_no">Tampil di atas aplikasi lain: belum diizinkan</string>
+    <string name="a11y_on">Aksesibilitas (cadangan): aktif</string>
+    <string name="a11y_off">Aksesibilitas (cadangan): belum aktif</string>
+    <string name="engine_idle">Status: berhenti</string>
+    <string name="engine_overlay">Status: berjalan lewat Tampil di atas aplikasi lain</string>
+    <string name="engine_a11y">Status: berjalan lewat Aksesibilitas (cadangan)</string>
+    <string name="engine_wait_a11y">Status: menunggu layanan Aksesibilitas diaktifkan</string>
+    <string name="engine_none">Status: belum ada mesin yang bisa jalan, beri izin Tampil di atas aplikasi lain</string>
+    <string name="engine_failed">Tampil di atas aplikasi lain gagal ditampilkan.</string>
+
+    <string name="btn_start">Mulai</string>
+    <string name="btn_stop">Berhenti</string>
+    <string name="btn_overlay_perm">Izinkan Tampil di atas aplikasi lain</string>
+    <string name="btn_accessibility">Pengaturan Aksesibilitas (cadangan)</string>
     <string name="btn_appinfo">Info aplikasi (Allow restricted settings)</string>
-    <string name="switch_enabled">Tampilkan penanda gerak</string>
-    <string name="label_sens">Sensitivitas gerak</string>
+
+    <string name="mode_auto">Otomatis: Appear on top, cadangan Aksesibilitas</string>
+    <string name="mode_overlay">Hanya Appear on top</string>
+    <string name="mode_a11y">Hanya Aksesibilitas</string>
+
+    <string name="label_sens">Sensitivitas gerak mulus</string>
+    <string name="label_shock">Kepekaan terhadap gerakan kejut</string>
     <string name="label_size">Ukuran titik</string>
+    <string name="label_density">Kerapatan titik</string>
+
     <string name="privacy_note">Aplikasi ini tidak memiliki permission INTERNET, jadi tidak ada data yang bisa keluar dari HP. Sensor gerak hanya dipakai di perangkat.</string>
-    <string name="howto">Cara pakai: aktifkan layanan KineCalm di Aksesibilitas, lalu nyalakan sebelum perjalanan dimulai. Di Android 13+, jika opsinya abu-abu, buka Info aplikasi, tekan menu ⋮, pilih Allow restricted settings.</string>
+    <string name="howto">Cara pakai: beri izin Tampil di atas aplikasi lain, lalu tekan Mulai sebelum perjalanan. Aksesibilitas hanya perlu diaktifkan jika kamu ingin cadangan. Di Android 13+, jika opsi Aksesibilitas abu-abu, buka Info aplikasi, menu ⋮, lalu Allow restricted settings.</string>
 </resources>
